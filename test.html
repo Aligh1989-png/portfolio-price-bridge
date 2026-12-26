@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>نمونه آزمایشی اتصال به TSETMC</title>
+<style>
+body{font-family:Tahoma,Arial;background:#f4f6f8;color:#18212b;margin:0;padding:18px}
+main{max-width:900px;margin:auto} h2{font-size:20px}
+.card{background:white;border:1px solid #dce2e8;border-radius:12px;padding:15px;margin:12px 0}
+input,button{font:inherit;padding:10px;border:1px solid #c8d0d8;border-radius:8px}
+input{width:180px} button{background:#145da0;color:white;border:0;cursor:pointer}
+table{width:100%;border-collapse:collapse;margin-top:12px;font-size:14px}
+td,th{padding:9px;border-bottom:1px solid #e5e9ed;text-align:right}
+small,.muted{color:#66717d}.status{white-space:pre-wrap;line-height:1.9}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+</style></head>
+<body><main>
+<h2>نمونه آزمایشی دریافت قیمت از TSETMC</h2>
+<p class="muted">این صفحه مستقل است و به فایل اصلی مدیریت پرتفوی متصل یا تغییری در آن ایجاد نمی‌کند.</p>
+<div class="card">
+<div class="row"><label>آدرس سرویس:</label><input id="server" value="http://127.0.0.1:8000" style="width:260px">
+<button onclick="checkServer()">بررسی اتصال</button></div>
+<div id="health" class="status muted">ابتدا سرویس پایتون را اجرا کنید.</div>
+</div>
+<div class="card">
+<h3>بررسی نمادها</h3>
+<div class="row"><input id="symbols" value="فملی,وبملت,ارفع" style="width:300px">
+<button onclick="loadSymbols()">دریافت قیمت‌ها</button></div>
+<small>نمادها برای آزمایش اولیه انتخاب شده‌اند و قابل تغییرند.</small>
+<div id="stocks" class="status">هنوز داده‌ای دریافت نشده است.</div>
+</div>
+<div class="card">
+<h3>شاخص کل</h3>
+<button onclick="loadIndex()">دریافت آخرین داده شاخص</button>
+<div id="index" class="status">هنوز داده‌ای دریافت نشده است.</div>
+</div>
+<div class="card">
+<strong>نکته اعتبارسنجی</strong>
+<p class="muted">مقدار pClosing / pc به‌عنوان قیمت پایانی نمایش داده می‌شود. اگر سرویس TSETMC از شبکه یا IP محل اجرا پاسخ ندهد، خطا در همین صفحه نشان داده می‌شود؛ در آن حالت باید سرویس واسط روی یک سیستم یا سرور با دسترسی مناسب اجرا شود.</p>
+</div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const api=()=> $('server').value.replace(/\/+$/,'');
+async function get(path){const r=await fetch(api()+path);const j=await r.json();if(!r.ok)throw new Error(j.detail||r.statusText);return j;}
+function fmt(x){if(x===null||x===undefined)return '—';return Number(x).toLocaleString('en-US');}
+function dateFa(v){let s=String(v||'');if(s.length===8)return s.slice(0,4)+'/'+s.slice(4,6)+'/'+s.slice(6);return s;}
+async function checkServer(){try{let x=await get('/api/health');$('health').textContent='اتصال به سرویس برقرار است. زمان سرور: '+x.server_time;}catch(e){$('health').textContent='خطا: '+e.message;}}
+async function loadSymbols(){
+ $('stocks').textContent='در حال دریافت...';
+ try{
+  const names=$('symbols').value.split(',').map(x=>x.trim()).filter(Boolean);
+  let rows=[];
+  for(const name of names){
+   const s=await get('/api/search/'+encodeURIComponent(name));
+   if(!s.results.length){rows.push({symbol:name,error:'نماد پیدا نشد'});continue;}
+   const found=s.results.find(x=>x.symbol===name)||s.results[0];
+   const h=await get('/api/history/'+found.insCode+'?top=5');
+   const last=h.rows[0]||{};
+   rows.push({symbol:found.symbol||name,name:found.name,insCode:found.insCode,date:last.date,close:last.closing,last:last.last,error:h.rows.length?'':'تاریخچه خالی است'});
+  }
+  $('stocks').innerHTML=table(rows);
+ }catch(e){$('stocks').textContent='خطا در دریافت: '+e.message;}
+}
+async function loadIndex(){
+ $('index').textContent='در حال دریافت...';
+ try{const x=await get('/api/index?top=5');$('index').innerHTML=table(x.rows.map(r=>({date:r.date,closing:r.closing,last:r.last})),true);}
+ catch(e){$('index').textContent='خطا در دریافت شاخص: '+e.message;}
+}
+function table(rows,isIndex=false){
+ if(!rows.length)return 'داده‌ای برنگشت.';
+ let headers=isIndex?['تاریخ','مقدار پایانی','مقدار آخرین']:['نماد','نام شرکت','تاریخ','قیمت پایانی (ریال)','آخرین قیمت (ریال)','کد نماد'];
+ let body=rows.map(r=>'<tr>'+(isIndex?
+ `<td>${dateFa(r.date)}</td><td>${fmt(r.closing)}</td><td>${fmt(r.last)}</td>`:
+ `<td>${r.symbol||'—'}</td><td>${r.name||r.error||'—'}</td><td>${dateFa(r.date)}</td><td>${fmt(r.close)}</td><td>${fmt(r.last)}</td><td>${r.insCode||'—'}</td>` )+'</tr>').join('');
+ return '<table><thead><tr>'+headers.map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'+body+'</tbody></table>';
+}
+</script></body></html>
